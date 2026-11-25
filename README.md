@@ -1,1 +1,119 @@
-# Active-Directory-IAM-Lab
+# Active Directory IAM Lab
+
+A home lab that builds a small company domain (`corp.local`) and implements core identity and access management (IAM) practices: role-based access with AGDLP, and joiner/mover/leaver lifecycle management. PowerShell automation is planned.
+
+**Status:** In progress. Domain, groups, permissions, and access tests are done. Mover test, leaver process, and PowerShell scripts are next.
+
+## What this demonstrates
+- Active Directory domain setup and OU design
+- Role-based access control using AGDLP (Accounts → Global groups → Domain Local groups → Permissions)
+- Testing access, not just configuring it (works vs. denied)
+- Least privilege: NTFS permissions go only to domain local groups
+- Troubleshooting a real domain-join problem (DNS, firewall, clock skew)
+- Joiner / Mover / Leaver lifecycle management *(in progress)*
+
+## Lab environment
+| Component | Details |
+|---|---|
+| Hypervisor | VirtualBox |
+| Domain controller | Windows Server 2025 (Standard Evaluation), static IP `192.168.50.110` |
+| Client | Windows 11 Enterprise (Evaluation), joined to `corp.local` |
+| Network | VirtualBox NAT Network `Labnet` (`192.168.50.0/24`), DC is the client's DNS server |
+| Domain | `corp.local` |
+
+All names and data in this repo are fictional.
+
+## Architecture
+**OUs:** Finance, HR, IT, Sales, Groups
+
+**Global groups (who people are):** `GG-IT-USERS`, `GG-HR-Users`, `GG-Sales-Users`, `GG-Finance-Users`
+
+**Domain local groups (what access they get):** `DL-IT-Share-Modify`, `DL-Finance-Share-Modify`
+
+**Shared folders:** `C:\Shares\Company\IT` and `C:\Shares\Company\Finance`, shared as `\\192.168.50.110\Shares`
+
+**Design rule:** NTFS permissions are granted only to domain local groups. Users and global groups never get direct folder permissions. The SMB share allows Authenticated Users, and NTFS does the real restricting.
+
+## Build log
+
+### 0. Server and client
+- **What I did:** Installed Active Directory Domain Services and DNS on Windows Server 2025, and joined a Windows 11 client to the domain.
+- **Screenshots:**
+  - ![Server Manager showing AD DS and DNS roles](screenshots/00-server-manager-ad-ds-dns.png)
+  - ![Client sign-in screen for the CORP domain](screenshots/00-client-domain-login.png)
+
+### 1. Domain and OU structure
+- **What I did:** Created the `corp.local` domain and department OUs (Finance, HR, IT, Sales) plus a Groups OU.
+- **Screenshot:** ![OU structure in Active Directory Users and Computers](screenshots/01-ou-structure.png)
+
+### 2. Global groups and users
+- **What I did:** Created one global group per department and added users to them.
+- **Screenshot:** *(to add)* `screenshots/02-global-groups.png`
+
+### 3. Domain local groups and nesting (AGDLP)
+- **What I did:** Created a domain local group per shared folder and nested the global groups inside them.
+- **Screenshot:** *(to add)* `screenshots/03-dl-group-members.png`
+
+### 4. File share and NTFS permissions
+- **What I did:** Created the Company, IT, and Finance folders, disabled inheritance, removed broad groups such as Authenticated Users, and granted Modify only to the matching domain local group (plus Administrators and SYSTEM).
+- **Screenshots:**
+  - ![NTFS permissions on the IT folder](screenshots/04a-ntfs-it-permissions.png)
+  - ![NTFS permissions on the Finance folder](screenshots/04b-ntfs-finance-permissions.png)
+- **Problems and fixes:** Authenticated Users had inherited Read access on the department folders, so I disabled inheritance and removed it. I also had to create the SMB share (`Shares`) before the client could reach the folders.
+
+### 5. Access test (works vs. denied)
+- **What I did:** Signed in to the domain-joined client as an IT user (`corp\scott.summers`), opened the IT folder and created a file, then tried the Finance folder.
+- **Result:** IT opened and allowed a new file. Finance returned "Access denied." Access came only from group membership.
+- **Screenshots:**
+  - ![Scott opens IT and creates a file](screenshots/05a-scott-it-access-works.png)
+  - ![Scott denied on Finance](screenshots/05b-scott-finance-access-denied.png)
+  - ![whoami shows corp\scott.summers](screenshots/05c-whoami-scott.png)
+
+### 6. Mover test
+- **What I did:** Moved a user (Ash) from IT to Sales by changing global group membership only, with no direct permissions touched.
+- **Before:** Ash was a member of `GG-IT-USERS`.
+- **After:** Ash is a member of `GG-Sales-Users`, and `GG-IT-USERS` no longer contains him.
+- **Screenshots:**
+  - ![Ash in the IT group](screenshots/06a-mover-before-ash-in-it-group.png)
+  - ![Ash in the Sales group](screenshots/06b-mover-after-ash-in-sales-group.png)
+  - ![IT group now empty](screenshots/06c-it-group-now-empty.png)
+- **Still to add:** A client test as Ash showing that IT access is denied after the move.
+
+### 7. Leaver process
+- **Plan:** Disable the account, remove group memberships, move to a Disabled Users OU, and reset the password.
+- **Status:** Not done yet.
+
+### 8. PowerShell automation
+- **Plan:** Scripts for joiner (from CSV), mover, and leaver.
+- **Status:** Not done yet.
+
+## Troubleshooting notes
+**Client could not resolve `corp.local`.**
+- Symptom: `nslookup corp.local` timed out on the client, even though the client's DNS pointed at the domain controller.
+- Diagnosis: `Test-NetConnection 192.168.50.110 -Port 53` failed from the client, while DNS worked on the server itself. Turning the server firewall off as a test made DNS work, which showed the firewall was blocking DNS from the client.
+- Other fixes: Set a static IP and the right DNS forwarder on the server, and matched the client and server clocks, because Kerberos fails when clocks drift.
+- Follow-up: Replace the "firewall off" test setting with targeted allow rules.
+
+## Lessons learned
+- Group membership changes only apply after the user signs out and back in (new access token).
+- A folder needs both a network share and NTFS permissions. The share lets people reach it, and NTFS decides who can open what.
+- If a client can't find the domain, test DNS reachability first. Check DNS settings, then test port 53, then check the firewall.
+- Domain sign-in depends on matching clocks.
+- Typos in group names are easy to make, so rename and re-check after creating groups.
+
+## Next steps
+- [ ] Rename `GG-Fiance` to `GG-Finance-Users` and retake the groups screenshot
+- [ ] Finish the Ash mover test on the client
+- [ ] Leaver test with a Disabled Users OU
+- [ ] PowerShell joiner, mover, and leaver scripts
+- [ ] Replace the firewall-off setting with targeted firewall rules
+- [ ] Sync to Microsoft Entra ID, then SSO and a Conditional Access MFA policy
+- [ ] Stale account report script (no logon in 90 days)
+
+## Repo structure
+```
+Active-Directory-IAM-Lab/
+├── README.md
+├── screenshots/
+└── scripts/
+```
