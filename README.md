@@ -2,7 +2,7 @@
 
 A home lab that builds a small company domain (`corp.local`) and implements core identity and access management (IAM) practices: role-based access with AGDLP, and joiner/mover/leaver lifecycle management. PowerShell automation is planned.
 
-**Status:** In progress. Domain, groups, permissions, and access tests are done. Mover test, leaver process, and PowerShell scripts are next.
+**Status:** In progress. Domain, groups, permissions, and access tests are done. The mover test is done. Leaver process and PowerShell scripts are next.
 
 ## What this demonstrates
 - Active Directory domain setup and OU design
@@ -48,11 +48,13 @@ All names and data in this repo are fictional.
 
 ### 2. Global groups and users
 - **What I did:** Created one global group per department and added users to them.
-- **Screenshot:** *(to add)* `screenshots/02-global-groups.png`
+- **Screenshot:** ![Global groups in the Groups OU](screenshots/02-global-groups.png)
 
 ### 3. Domain local groups and nesting (AGDLP)
 - **What I did:** Created a domain local group per shared folder and nested the global groups inside them.
-- **Screenshot:** *(to add)* `screenshots/03-dl-group-members.png`
+- **Screenshots:**
+  - ![DL-IT-Share-Modify contains GG-IT-USERS](screenshots/03-dl-group-members.png)
+  - ![DL-Finance-Share-Modify contains GG-Finance-Users](screenshots/03b-dl-finance-members.png)
 
 ### 4. File share and NTFS permissions
 - **What I did:** Created the Company, IT, and Finance folders, disabled inheritance, removed broad groups such as Authenticated Users, and granted Modify only to the matching domain local group (plus Administrators and SYSTEM).
@@ -70,14 +72,18 @@ All names and data in this repo are fictional.
   - ![whoami shows corp\scott.summers](screenshots/05c-whoami-scott.png)
 
 ### 6. Mover test
-- **What I did:** Moved a user (Ash) from IT to Sales by changing global group membership only, with no direct permissions touched.
-- **Before:** Ash was a member of `GG-IT-USERS`.
-- **After:** Ash is a member of `GG-Sales-Users`, and `GG-IT-USERS` no longer contains him.
+- **What I did:** Moved a user (Ash Ketchum) from IT to Sales by changing global group membership only, with no direct permissions touched.
+- **Gap found:** Ash was added to `GG-Sales-Users`, but the IT group membership was never removed, so he still had IT access. A PowerShell check (`Get-ADUser -Properties MemberOf`) showed him in both groups. This is the kind of access creep a mover process is meant to prevent.
+- **Fix:** Removed him from `GG-IT-USERS` with `Remove-ADGroupMember`, then re-checked his membership.
+- **Result:** After signing in fresh as Ash, the IT folder returned "Access denied." `whoami` confirmed the session was `corp\ash.ketchum`.
 - **Screenshots:**
   - ![Ash in the IT group](screenshots/06a-mover-before-ash-in-it-group.png)
   - ![Ash in the Sales group](screenshots/06b-mover-after-ash-in-sales-group.png)
   - ![IT group now empty](screenshots/06c-it-group-now-empty.png)
-- **Still to add:** A client test as Ash showing that IT access is denied after the move.
+  - ![Ash is still in both groups](screenshots/06d-ash-memberof-before-fix.png)
+  - ![Remove-ADGroupMember and re-check, only Sales remains](screenshots/06e-ash-memberof-after-fix.png)
+  - ![Ash denied on the IT folder](screenshots/06f-ash-it-access-denied.png)
+  - ![whoami shows corp\ash.ketchum](screenshots/06g-whoami-ash.png)
 
 ### 7. Leaver process
 - **Plan:** Disable the account, remove group memberships, move to a Disabled Users OU, and reset the password.
@@ -99,11 +105,13 @@ All names and data in this repo are fictional.
 - A folder needs both a network share and NTFS permissions. The share lets people reach it, and NTFS decides who can open what.
 - If a client can't find the domain, test DNS reachability first. Check DNS settings, then test port 53, then check the firewall.
 - Domain sign-in depends on matching clocks.
+- A mover has two steps: add the new access and remove the old. Verify with `Get-ADUser -Properties MemberOf` instead of assuming.
 - Typos in group names are easy to make, so rename and re-check after creating groups.
+- Renaming a group in the GUI can leave the pre-Windows 2000 name unchanged. Check both names, and verify with `Get-ADGroup` and `Get-ADGroupMember`.
 
 ## Next steps
-- [ ] Rename `GG-Fiance` to `GG-Finance-Users` and retake the groups screenshot
-- [ ] Finish the Ash mover test on the client
+- [x] Rename `GG-Fiance` to `GG-Finance-Users` and retake the groups screenshot
+- [x] Finish the Ash mover test on the client
 - [ ] Leaver test with a Disabled Users OU
 - [ ] PowerShell joiner, mover, and leaver scripts
 - [ ] Replace the firewall-off setting with targeted firewall rules
